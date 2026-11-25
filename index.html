@@ -54,6 +54,8 @@ label{font-size:13px;color:var(--mu)}
 
 <section class="card today" id="today"></section>
 
+<section class="card" id="cd"></section>
+
 <section class="card">
 <h2>Overtime worked <span class="live">● live</span></h2>
 <div class="stats" id="stats"></div>
@@ -130,15 +132,15 @@ function saveSettings(s){
 
 /* ---- calculations ---- */
 function counts(from,to){
-  var w=0,p=0,t=today(),dn=0,nn=0;
+  var w=0,p=0,t=today(),dn=0,nn=0,we=0;
   Object.keys(S.shifts).forEach(function(k){
     if((from&&k<from)||(to&&k>to))return;
     var s=S.shifts[k];
     if(s.type!=="day"&&s.type!=="night")return;
-    if(k<=t){ if(s.worked!==false){w++; if(s.type==="day")dn++;else nn++;} }
+    if(k<=t){ if(s.worked!==false){w++; if(s.type==="day")dn++;else nn++; var g=new Date(k+"T12:00:00").getDay(); if(g===0||g===6)we++;} }
     else p++;
   });
-  return{w:w,p:p,dn:dn,nn:nn};
+  return{w:w,p:p,dn:dn,nn:nn,we:we};
 }
 
 /* ---- render ---- */
@@ -157,8 +159,8 @@ function render(){
   var ps=key(view),pe=key(new Date(view.getFullYear(),view.getMonth()+1,11)),m=counts(ps,pe),a=counts();
   $("stats").innerHTML=
    st(m.w*ot,"Worked OT, this period (hrs)")+st(a.w*ot,"Worked OT, all time (hrs)")+
-   st(m.w+" ("+m.dn+" day / "+m.nn+" night)","Shifts worked this period")+st(m.p*ot,"Planned OT, upcoming (hrs)");
-  $("otnote").textContent=ot+" hrs overtime × "+m.w+" shifts worked = "+(m.w*ot)+" hrs this period (12th to 11th). Updated "+now.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",second:"2-digit"})+".";
+   st(m.w+" ("+m.dn+" day / "+m.nn+" night)","Shifts worked this period")+st(m.p*ot,"Planned OT, upcoming (hrs)")+st(m.we*ot,"Weekend OT, this period (hrs)")+st(a.we*ot,"Weekend OT, all time (hrs)");
+  $("otnote").textContent=ot+" hrs overtime × "+m.w+" shifts worked = "+(m.w*ot)+" hrs this period (12th to 11th). Weekend: "+m.we+" shifts = "+(m.we*ot)+" hrs. Updated "+now.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",second:"2-digit"})+".";
 
   var ped=new Date(view.getFullYear(),view.getMonth()+1,11);$("mon").innerHTML=view.toLocaleDateString(undefined,{day:"numeric",month:"short"})+" – "+ped.toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"});
   var first=new Date(view.getFullYear(),view.getMonth(),12),start=new Date(first);
@@ -208,14 +210,34 @@ $("sset").onclick=function(){
   saveSettings({ot:4,ds:$("ds").value||DEF.ds,de:$("de").value||DEF.de,ns:$("ns").value||DEF.ns,ne:$("ne").value||DEF.ne});status("Settings saved.");
 };
 
+/* ---- live countdown ---- */
+function pt(dk,hm,add){var q=hm.split(":"),d=new Date(dk+"T00:00:00");d.setDate(d.getDate()+(add||0));d.setHours(+q[0],+q[1],0,0);return d}
+function fmt(ms){var x=Math.max(0,Math.floor(ms/1000)),d=Math.floor(x/86400),h=Math.floor(x%86400/3600),m=Math.floor(x%3600/60);return (d?d+"d ":"")+pad(h)+":"+pad(m)+":"+pad(x%60)}
+function tick(){
+  var now=new Date(),best=null,live=null;
+  for(var i=-1;i<=21;i++){
+    var d=new Date(now);d.setDate(d.getDate()+i);var dk=key(d),s=S.shifts[dk];
+    if(!s||(s.type!=="day"&&s.type!=="night")||s.worked===false)continue;
+    var a=s.type==="day"?S.set.ds:S.set.ns,b=s.type==="day"?S.set.de:S.set.ne;
+    var s0=pt(dk,a),e0=pt(dk,b,b<=a?1:0);
+    if(now>=s0&&now<e0){live={s:s,en:e0};break}
+    if(now<s0&&!best)best={s:s,st:s0};
+  }
+  var h;
+  if(live)h="<div class='sub' style='margin:0'>"+NAMES[live.s.type]+" shift in progress · ends in</div><div class='big'>"+fmt(live.en-now)+"</div>";
+  else if(best)h="<div class='sub' style='margin:0'>Next: "+NAMES[best.s.type]+" shift, "+best.st.toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short"})+" at "+pad(best.st.getHours())+":"+pad(best.st.getMinutes())+" · starts in</div><div class='big'>"+fmt(best.st-now)+"</div>";
+  else h="<div class='sub' style='margin:0'>No upcoming shift found.</div>";
+  $("cd").innerHTML=h;
+}
+
 /* ---- init ---- */
 var dows="Mon Tue Wed Thu Fri Sat Sun".split(" ");
 $("dows").innerHTML=dows.map(function(d){return "<div class='dow'>"+d+"</div>"}).join("");
 fillSettings();render();
-setInterval(render,30000);
+setInterval(render,30000);tick();setInterval(tick,1000);
 
 try{var raw=localStorage.getItem(KEY);if(raw){var o=JSON.parse(raw);S.shifts=o.shifts||{};S.set=Object.assign({},DEF,o.set||{})}}catch(e){}
-seed();fillSettings();render();
+seed();fillSettings();render();tick();
 status("Saved in this browser. Shifts auto-fill from your rotation.");
 })();
 </script>
