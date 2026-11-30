@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Shift Tracker</title>
-<!-- Standalone version: save as index.html and open in any browser, or host on any web server. -->
+<title>Work Hub</title>
+<!-- Standalone version: save as index.html and open in any browser, or host on any web server. Data is saved in the browser. -->
 <style>
 :root{--bg:#f5f6f8;--card:#fff;--tx:#1b1f27;--mu:#667085;--bd:#e2e5ea;--day:#f5a623;--night:#3b5bdb;--off:#98a2b3;--leave:#12b886;--ac:#0b5fff;--ok:#12b886;
 box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -45,11 +45,32 @@ label{font-size:13px;color:var(--mu)}
 .live{color:var(--ok);font-size:11px;font-weight:600;margin-left:6px}
 .set{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 @media(max-width:420px){.set{grid-template-columns:1fr}}
+
+.tabs{display:flex;gap:6px;margin:8px 0 12px}
+.tabs button{flex:1;padding:11px;font-weight:600}
+.tabs button.on{background:var(--ac);border-color:var(--ac);color:#fff}
+.row{align-items:center}
+select{font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:9px 13px;cursor:pointer}
+input[type=date]{font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--bd);border-radius:10px;padding:9px;width:100%}
+.list{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+@media(max-width:520px){.list{grid-template-columns:1fr}}
+.sp{display:flex;align-items:center;gap:8px;border:1px solid var(--bd);border-radius:10px;padding:4px 6px 4px 10px;background:var(--card)}
+.sp.f{border-color:var(--ok)}
+.sp.s{border-color:#f59f00}.sp.g{border-color:#e03131}
+.sp select{padding:6px 8px;font-size:13px}
+.sp b{min-width:42px}
+.sp input{border:0;background:transparent;padding:8px 4px;text-align:right}
+.sp input:focus{outline:2px solid var(--ac);border-radius:8px}
+textarea{min-height:190px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px}
+.bar{position:sticky;bottom:0;padding:10px 0 calc(10px + env(safe-area-inset-bottom,0px));background:linear-gradient(transparent,var(--bg) 30%)}
+.bar button{width:100%;padding:13px;font-size:16px}
 </style>
 </head>
 <body>
 <main>
-<h1>Shift Tracker</h1>
+<h1>Work Hub</h1>
+<div class="tabs"><button id="t-shifts" class="on">Shift Tracker</button><button id="t-sp">Spreader Hours</button></div>
+<div id="tab-shifts">
 <div class="sub" id="clock"></div>
 
 <section class="card today" id="today"></section>
@@ -88,6 +109,34 @@ label{font-size:13px;color:var(--mu)}
 <div class="row"><button class="p" id="sset">Save settings</button></div>
 </section>
 <div class="st" id="status"></div>
+</div>
+
+<div id="tab-sp" hidden>
+<div class="sub">Enter the hours for each spreader. The text below builds itself, ready to copy.</div>
+
+<section class="card">
+<div class="row"><div style="flex:1;min-width:150px"><label>Date</label><input type="date" id="dt"></div>
+<div style="flex:1;min-width:150px"><label>Format</label><br><select id="fmt" style="width:100%">
+<option value="lines">One spreader per line</option>
+<option value="inline">Single line, comma separated</option>
+</select></div></div>
+<div class="row"><label><input type="checkbox" id="blank"> Include spreaders with no hours entered (as “-”)</label></div>
+<div class="st" id="count"></div>
+</section>
+
+<section class="card">
+<h2>Hours</h2>
+<div class="list" id="list"></div>
+<div class="row"><button id="clr">Clear all hours</button></div>
+</section>
+
+<section class="card">
+<h2>Text to copy</h2>
+<textarea id="out" readonly></textarea>
+<div class="st" id="msg"></div>
+</section>
+<div class="bar"><button class="p" id="copy">Copy text</button></div>
+</div>
 </main>
 
 <script>
@@ -107,7 +156,7 @@ function status(m){$("status").textContent=m}
 
 /* ---- storage: saved in this browser (localStorage) ---- */
 var KEY="shiftTracker.v1";
-/* Rotation: 2 Night, 2 Off, 2 Day, repeating 6-day cycle. Anchor: 1 Nov 2026 = first Night. */
+/* Shift rotation: 2 Night, 2 Off, 2 Day, repeating 6-day cycle. Anchor: 1 Nov 2026 = first Night. */
 var ANCHOR=Date.UTC(2026,10,1),CYCLE=["night","night","off","off","day","day"],SPAN=730;
 function persist(){try{localStorage.setItem(KEY,JSON.stringify({shifts:S.shifts,set:S.set}))}catch(e){status("Could not save in this browser.")}}
 function seed(){
@@ -239,6 +288,107 @@ setInterval(render,30000);tick();setInterval(tick,1000);
 try{var raw=localStorage.getItem(KEY);if(raw){var o=JSON.parse(raw);S.shifts=o.shifts||{};S.set=Object.assign({},DEF,o.set||{})}}catch(e){}
 seed();fillSettings();render();tick();
 status("Saved in this browser. Shifts auto-fill from your rotation.");
+})();
+(function(){
+var $=function(i){return document.getElementById(i)};
+var NAMES=["Sp43","Sp44","Sp45"];
+for(var n=1;n<=20;n++)NAMES.push("Sp"+(n<10?"0"+n:n));
+var K="spreaderHours.v1",vals={},stat={},db=null,loaded=false,tmr=null;
+
+function pad(n){return String(n).padStart(2,"0")}
+function today(){var d=new Date();return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())}
+function nice(iso){var p=iso.split("-");return p.length===3?p[2]+"/"+p[1]+"/"+p[0]:iso}
+
+/* build the entry rows */
+var list=$("list");
+NAMES.forEach(function(nm){
+  var d=document.createElement("div");d.className="sp";d.id="r-"+nm;
+  var b=document.createElement("b");b.textContent=nm;
+  var i=document.createElement("input");i.type="text";i.inputMode="decimal";i.placeholder="hours";i.id="i-"+nm;i.autocomplete="off";
+  i.addEventListener("input",function(){vals[nm]=i.value.trim();update();save()});
+    var sel=document.createElement("select");sel.id="s-"+nm;[["","–"],["spare","Spare"],["grounded","Grounded"]].forEach(function(o){var op=document.createElement("option");op.value=o[0];op.textContent=o[1];sel.appendChild(op)});
+  sel.addEventListener("change",function(){stat[nm]=sel.value;update();save()});
+  d.appendChild(b);d.appendChild(i);d.appendChild(sel);list.appendChild(d);
+});
+
+function fill(){
+  NAMES.forEach(function(nm){$("i-"+nm).value=vals[nm]||"";$("s-"+nm).value=stat[nm]||""});
+}
+
+function build(){
+  var inc=$("blank").checked,inl=$("fmt").value==="inline",parts=[],LB={spare:"Spare",grounded:"Grounded"};
+  NAMES.forEach(function(nm){
+    var v=(vals[nm]||"").trim(),s=stat[nm]||"";
+    if(!v&&!s&&!inc)return;
+    var t=(v||"-")+(s?" ("+LB[s]+")":"");
+    parts.push(inl?nm+"-"+t:nm+": "+t);
+  });
+  var head="Spreader Running Hours - "+nice($("dt").value||today());
+  return head+"\n"+parts.join(inl?", ":"\n");
+}
+
+function update(){
+  var n=0,sp=0,gr=0;
+  NAMES.forEach(function(nm){var f=!!(vals[nm]||"").trim(),s=stat[nm]||"";if(f)n++;if(s==="spare")sp++;if(s==="grounded")gr++;$("r-"+nm).className="sp"+(s==="grounded"?" g":s==="spare"?" s":f?" f":"")});
+  $("count").textContent=n+" of "+NAMES.length+" spreaders entered · "+sp+" spare · "+gr+" grounded.";
+  $("out").value=build();
+}
+
+/* saving: this device always, and synced storage when available */
+function snapshot(){return{v:vals,st:stat,fmt:$("fmt").value,blank:$("blank").checked}}
+function save(){
+  var d=snapshot();
+  try{localStorage.setItem(K,JSON.stringify(d))}catch(e){}
+  if(db){clearTimeout(tmr);tmr=setTimeout(function(){db.doc("spreaders/current").set(d).catch(function(){})},600)}
+}
+function apply(d){
+  if(!d)return;
+  vals=d.v||{};stat=d.st||{};if(d.fmt)$("fmt").value=d.fmt;$("blank").checked=!!d.blank;fill();update();
+}
+
+$("dt").value=today();
+$("dt").addEventListener("input",update);
+$("fmt").addEventListener("change",function(){update();save()});
+$("blank").addEventListener("change",function(){update();save()});
+$("clr").onclick=function(){
+  if(!confirm("Clear all hours and statuses?"))return;
+  vals={};stat={};fill();update();save();
+};
+
+function flash(m){$("msg").textContent=m;setTimeout(function(){$("msg").textContent=""},2500)}
+$("copy").onclick=function(){
+  var t=$("out").value,o=$("out");
+  function fallback(){
+    try{o.removeAttribute("readonly");o.focus();o.select();o.setSelectionRange(0,t.length);
+      var ok=document.execCommand("copy");o.setAttribute("readonly","");
+      flash(ok?"Copied.":"Press and hold the text to copy it.")}
+    catch(e){flash("Press and hold the text to copy it.")}
+  }
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(t).then(function(){flash("Copied.")},fallback);
+  }else fallback();
+};
+
+/* init */
+try{var raw=localStorage.getItem(K);if(raw)apply(JSON.parse(raw))}catch(e){}
+update();
+
+(async function(){
+  try{if(window.claude&&claude.use)db=await claude.use("db")}catch(e){db=null}
+  if(!db)return;
+  db.doc("spreaders/current").onSnapshot(function(sn){
+    if(loaded)return;loaded=true;
+    if(sn.exists)apply(sn.data());
+  },function(){});
+})();
+})();
+(function(){
+  var K2="workHub.tab";
+  function show(t){["shifts","sp"].forEach(function(x){document.getElementById("tab-"+x).hidden=(x!==t);document.getElementById("t-"+x).className=(x===t?"on":"")});try{localStorage.setItem(K2,t)}catch(e){}}
+  document.getElementById("t-shifts").onclick=function(){show("shifts")};
+  document.getElementById("t-sp").onclick=function(){show("sp")};
+  var t="shifts";try{t=localStorage.getItem(K2)||t}catch(e){}
+  show(t==="sp"?"sp":"shifts");
 })();
 </script>
 </body>
